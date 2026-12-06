@@ -116,11 +116,21 @@ chmod 600 ~/hermes/hermes.env ~/hermes/cloudflared.env ~/hermes/backup.env
 `~/hermes/hermes.env`:
 
 ```bash
-id -u   # WANTED_UID に入れる (hermes-webui 用)
-id -g   # WANTED_GID に入れる (hermes-webui 用)
+# どちらも固定値。ホスト UID に合わせる必要はない。
+# WebUI: keep-id:uid=1024 でイメージ内 hermeswebui にマップ
+WANTED_UID=1024
+WANTED_GID=1024
+# agent: keep-id:uid=10000 でイメージ内 hermes にマップ
+HERMES_UID=10000
+HERMES_GID=10000
 ```
 
-- `WANTED_UID` / `WANTED_GID` は **ホスト UID/GID** に設定（WebUI の実行ユーザー）。
+- `WANTED_UID` / `WANTED_GID` は **`1024` 固定**（WebUI イメージ内の
+  `hermeswebui` ユーザー）。`hermes-webui.container` は
+  `UserNS=keep-id:uid=1024,gid=1024` でホスト UID を 1024 にマップします。
+  ホスト UID に合わせて変えないでください（上流 0.52 以降は起動時に
+  `/app`（イメージ内 1024 所有）へ `cp -a` でシードするため、実行ユーザーが
+  1024 でないと `preserving times ... Operation not permitted` で落ちます）。
 - `HERMES_UID` / `HERMES_GID` は **`10000` 固定**（agent イメージ内の `hermes`
   ユーザーの UID/GID）。`hermes-agent.container` は `UserNS=keep-id:uid=10000,gid=10000`
   でホスト UID を 10000 にマップするため、ここをホスト UID にしてはいけません。
@@ -552,7 +562,9 @@ systemctl --user start hermes-webui.service
 
 | 症状 | 対処 |
 |---|---|
-| `Permission denied` で起動失敗 | `~/hermes/hermes.env` の `WANTED_UID` / `WANTED_GID` が `id -u` / `id -g` と一致しているか確認（`HERMES_UID` / `HERMES_GID` は `10000` 固定） |
+| `Permission denied` で起動失敗 | `WANTED_UID` / `WANTED_GID` が `1024` で、WebUI が `UserNS=keep-id:uid=1024,gid=1024` か確認（`HERMES_UID` / `HERMES_GID` は `10000` 固定） |
+| `cp: preserving times for '/app/.'` で起動失敗 | WebUI が plain な `UserNS=keep-id`（ホスト UID 1000）のまま。`keep-id:uid=1024,gid=1024` と `WANTED_UID=1024` に揃える |
+| agent / webui とも共有ボリュームに書けない | keep-id なし（root）で一度起動して `.hermes` がサブ UID 所有になった可能性。両コンテナを止め、`podman unshare chown -R 0:0 "$(podman volume inspect hermes-home --format '{{.Mountpoint}}')"` でホスト UID に戻す |
 | agent が `usermod: UID '1000' already exists` で crash loop | `HERMES_UID` / `HERMES_GID` が `10000`、agent が `UserNS=keep-id:uid=10000,gid=10000` か確認 |
 | cloudflared が数秒ごとに再起動 | 依存元の agent / webui が落ちていないか `systemctl --user status hermes-agent.service` を確認（`Requires` 連鎖） |
 | WebUI が `Gateway endpoint not reachable` | `API_SERVER_KEY` を 16 文字以上で設定し、`HERMES_WEBUI_GATEWAY_API_KEY` と同一にする |
@@ -574,9 +586,10 @@ systemctl --user start hermes-webui.service
 | バックアップ timer が動かない | `systemctl --user list-timers hermes-backup.timer` と `loginctl enable-linger "$USER"` を確認 |
 
 `hermes-agent` は `UserNS=keep-id:uid=10000,gid=10000` で、ホスト UID をイメージ内
-`hermes` ユーザーの UID/GID（`10000`）にマップします。`hermes-webui` は plain な
-`UserNS=keep-id` でホスト UID をそのまま使います。両者とも共有ボリュームへの書き込みは
-ホスト UID（`WANTED_UID` / `WANTED_GID`）所有になります。
+`hermes` ユーザーの UID/GID（`10000`）にマップします。`hermes-webui` も同様に
+`UserNS=keep-id:uid=1024,gid=1024` でホスト UID をイメージ内 `hermeswebui`
+（`1024`）にマップします。両者とも共有ボリュームへの書き込みはホスト UID 所有に
+なるため、ホスト側からは同じユーザーのファイルとして見えます。
 
 ---
 

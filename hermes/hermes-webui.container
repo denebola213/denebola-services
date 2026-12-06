@@ -29,7 +29,14 @@ Environment=HERMES_WEBUI_HOST=0.0.0.0
 Environment=HERMES_WEBUI_PORT=8787
 Environment=HERMES_WEBUI_STATE_DIR=/home/hermeswebui/.hermes/webui
 Environment=HERMES_API_URL=http://hermes-agent:8642
-UserNS=keep-id
+# rootless: ホスト UID/GID をイメージ内 hermeswebui (1024) にマップする。
+# plain な "keep-id" はコンテナをホスト UID 1000 で動かすが、上流 0.52 以降は
+# 起動時に /apptoo から /app（イメージ内 1024 所有）へ `cp -a` でシードするため、
+# 非所有者のままだと "preserving times" が EPERM で失敗する。
+# 1024 にマップすれば /app の所有権と実行ユーザーが一致する。hermes-agent が
+# HERMES_UID=10000 固定なのと同じ考え方。hermes.env の WANTED_UID/WANTED_GID も
+# 1024 固定にする（ホスト UID が 1000 でなくても変えない）。
+UserNS=keep-id:uid=1024,gid=1024
 # Loopback only. cloudflared reaches the WebUI over hermes.network.
 PublishPort=127.0.0.1:8787:8787
 # ローカルビルドのため registry 更新ではなく「ローカルイメージが変わったら
